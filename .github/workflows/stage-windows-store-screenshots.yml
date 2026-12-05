@@ -1,0 +1,35 @@
+name: Stage Windows Store screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/stage-windows-store-screenshots.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: 'windows-utility-top10-store-transfer-2026-12-05-r1'
+      SCREENSHOT_URL: 'https://sdmntpreastus3.oaiusercontent.com/files/00000000-0464-8212-a12c-2fb2b25747cc/raw?se=2026-12-05T06%3A26%3A24Z&sp=r&sv=2026-06-06&sr=b&scid=03aafb97-d837-4fb9-9207-08413a885458&skoid=434ec24f-a0f0-4e64-b0de-2e2053f69735&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-12-04T13%3A17%3A01Z&ske=2026-12-05T13%3A17%3A01Z&sks=b&skv=2026-06-06&sig=lkN12/OBFGrJ287UI5oQH3uInjZELPeY926LHnTxA5o%3D'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download certified screenshot artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "$SCREENSHOT_URL" -o WorksBien-Top10-English-storefront-screenshots.zip
+          test "$(stat -c '%s' WorksBien-Top10-English-storefront-screenshots.zip)" = '4313433'
+          printf '%s  %s\n' '3bb3cbd39d803b605b6b5facbbbc902a02f92cc143d342bd15bcc38ac1f36edd' 'WorksBien-Top10-English-storefront-screenshots.zip' | sha256sum -c -
+      - name: Upload screenshot bundle to public transfer release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" WorksBien-Top10-English-storefront-screenshots.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
