@@ -27,7 +27,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch --orphan store-transfer
-          git rm -rf .
+          git rm -rf . || true
           mkdir -p transfer
           gh release download "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
