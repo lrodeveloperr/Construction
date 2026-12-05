@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Publish image-wrapped browser transfer branch
+      - name: Publish small image-wrapped transfer segments
         shell: bash
         run: |
           set -euo pipefail
@@ -28,18 +28,18 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch --orphan store-transfer
           git rm -rf . || true
-          mkdir -p source transfer
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.chunk' --dir source
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'CHUNK-MANIFEST.tsv' --dir source
+          mkdir -p source segments transfer
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.msixupload' --dir source
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'SHA256SUMS.txt' --dir source
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'WorksBien-Top10-English-storefront-screenshots.zip' --dir source
-          test "$(find source -maxdepth 1 -type f -name '*.chunk' | wc -l | tr -d ' ')" = '42'
+          test "$(find source -maxdepth 1 -type f -name '*.msixupload' | wc -l | tr -d ' ')" = '10'
           test "$(stat -c '%s' source/WorksBien-Top10-English-storefront-screenshots.zip)" = '4313433'
           printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/5ErkJwAAAABJRU5ErkJggg==' | base64 -d > png-prefix.bin
           prefix_size="$(stat -c '%s' png-prefix.bin)"
-          cp source/CHUNK-MANIFEST.tsv transfer/CHUNK-MANIFEST.tsv
-          printf '# WorksBien Store transfer\n\nVerified image-wrapped files for browser acquisition.\n\n' > transfer/README.md
+          cp source/SHA256SUMS.txt transfer/SHA256SUMS.txt
+          printf '# WorksBien Store transfer\n\nVerified small image-wrapped segments for browser acquisition.\n\n' > transfer/README.md
           printf 'PREFIX\t%s\t%s\n' "$prefix_size" "$(sha256sum png-prefix.bin | awk '{print $1}')" > transfer/WRAPPER-MANIFEST.tsv
-          for input in source/*.chunk source/WorksBien-Top10-English-storefront-screenshots.zip; do
+          for input in source/*.msixupload source/WorksBien-Top10-English-storefront-screenshots.zip; do
             base="$(basename "$input")"
             if [[ "$base" = 'WorksBien-Top10-English-storefront-screenshots.zip' ]]; then
               group='Screenshots'
@@ -47,19 +47,25 @@ jobs:
               group="${base%%.App_*}"
             fi
             mkdir -p "transfer/$group"
-            if [[ ! -f "transfer/$group/README.md" ]]; then
-              printf '# %s\n\n' "$group" > "transfer/$group/README.md"
-              printf -- '- [%s](./%s/)\n' "$group" "$group" >> transfer/README.md
-            fi
-            wrapper="$base.png"
-            cat png-prefix.bin "$input" > "transfer/$group/$wrapper"
+            printf '# %s\n\n' "$group" > "transfer/$group/README.md"
+            printf -- '- [%s](./%s/)\n' "$group" "$group" >> transfer/README.md
             original_size="$(stat -c '%s' "$input")"
             original_digest="$(sha256sum "$input" | awk '{print $1}')"
-            wrapper_digest="$(sha256sum "transfer/$group/$wrapper" | awk '{print $1}')"
-            printf 'FILE\t%s\t%s\t%s\t%s\t%s\t%s\n' "$group" "$wrapper" "$base" "$original_size" "$original_digest" "$wrapper_digest" >> transfer/WRAPPER-MANIFEST.tsv
-            printf '![%s](./%s)\n\n' "$wrapper" "$wrapper" >> "transfer/$group/README.md"
+            printf 'ORIGINAL\t%s\t%s\t%s\t%s\n' "$group" "$base" "$original_size" "$original_digest" >> transfer/WRAPPER-MANIFEST.tsv
+            split -b 4M -d -a 3 --additional-suffix=.segment "$input" "segments/$base.part"
+            while IFS= read -r segment; do
+              segment_base="$(basename "$segment")"
+              wrapper="$segment_base.png"
+              cat png-prefix.bin "$segment" > "transfer/$group/$wrapper"
+              segment_size="$(stat -c '%s' "$segment")"
+              segment_digest="$(sha256sum "$segment" | awk '{print $1}')"
+              wrapper_digest="$(sha256sum "transfer/$group/$wrapper" | awk '{print $1}')"
+              printf 'SEGMENT\t%s\t%s\t%s\t%s\t%s\t%s\n' "$group" "$wrapper" "$segment_base" "$segment_size" "$segment_digest" "$wrapper_digest" >> transfer/WRAPPER-MANIFEST.tsv
+              printf '![%s](./%s)\n\n' "$wrapper" "$wrapper" >> "transfer/$group/README.md"
+            done < <(find segments -maxdepth 1 -type f -name "$base.part*.segment" | sort)
           done
-          test "$(grep -c '^FILE' transfer/WRAPPER-MANIFEST.tsv)" = '43'
+          test "$(grep -c '^ORIGINAL' transfer/WRAPPER-MANIFEST.tsv)" = '11'
+          test "$(grep -c '^SEGMENT' transfer/WRAPPER-MANIFEST.tsv)" -gt '170'
           git add transfer
-          git commit -m 'Publish image-wrapped verified Store assets'
+          git commit -m 'Publish small image-wrapped verified Store assets'
           git push --force origin store-transfer
